@@ -167,3 +167,27 @@ it('does not leave an error handler installed while a generator is suspended', f
         fclose($stream);
     }
 });
+
+it('consumes at most one extra byte when checking a complete-read limit', function (): void {
+    $stream = resourceReaderFixture('abcde');
+    try {
+        expect(fn () => Reader::read($stream, 2, Mode::Consume))->toThrow(ResourceStreamReadSizeLimitException::class);
+        expect(ftell($stream))->toBe(3);
+        expect(Reader::readPrefix($stream, 1, Mode::Consume))->toBe('d');
+        expect(ftell($stream))->toBe(4);
+        expect(Reader::read($stream, 1, Mode::Consume))->toBe('e');
+    } finally {
+        fclose($stream);
+    }
+});
+
+it('reads transformed bytes from a native read filter in consume mode', function (): void {
+    $stream = resourceReaderFixture('abc');
+    $filter = stream_filter_append($stream, 'string.rot13', STREAM_FILTER_READ);
+    try {
+        expect(is_resource($filter))->toBeTrue();
+        expect(Reader::read($stream, 3, Mode::Consume))->toBe('nop');
+    } finally {
+        fclose($stream);
+    }
+});
