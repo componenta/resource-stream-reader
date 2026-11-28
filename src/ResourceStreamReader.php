@@ -36,7 +36,9 @@ final class ResourceStreamReader
     {
         self::requireNonnegative($maxBytes);
         return self::collect(self::withStream($stream, $mode, false,
-            static fn ($handle): \Generator => self::blocks($handle, $maxBytes, self::READ_CHUNK_BYTES, false)));
+            static function ($handle) use ($maxBytes): \Generator {
+                yield from self::blocks($handle, $maxBytes, self::READ_CHUNK_BYTES, false);
+            }));
     }
 
     /** Absolute offset; requires a seekable stream.
@@ -92,7 +94,9 @@ final class ResourceStreamReader
         }
         self::requireNonnegative($maxBytes);
         return self::withStream($stream, $mode, false,
-            static fn ($handle): \Generator => self::blocks($handle, $maxBytes, $chunkSize, true, $readAhead));
+            static function ($handle) use ($maxBytes, $chunkSize, $readAhead): \Generator {
+                yield from self::blocks($handle, $maxBytes, $chunkSize, true, $readAhead);
+            });
     }
 
     /** LF-delimited binary lines retaining terminators. May read ahead within a native request.
@@ -106,7 +110,9 @@ final class ResourceStreamReader
         self::requireNonnegative($maxBytes);
         self::requireNonnegative($maxLineBytes);
         return self::withStream($stream, $mode, false,
-            static fn ($handle): \Generator => self::lines($handle, $maxBytes, $maxLineBytes));
+            static function ($handle) use ($maxBytes, $maxLineBytes): \Generator {
+                yield from self::lines($handle, $maxBytes, $maxLineBytes);
+            });
     }
 
     /**
