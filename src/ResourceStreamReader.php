@@ -37,7 +37,7 @@ final class ResourceStreamReader
         self::requireNonnegative($maxBytes);
         return self::collect(self::withStream($stream, $mode, false,
             static function ($handle) use ($maxBytes): \Generator {
-                yield from self::blocks($handle, $maxBytes, self::READ_CHUNK_BYTES, false);
+                return self::blocks($handle, $maxBytes, self::READ_CHUNK_BYTES, false);
             }));
     }
 
@@ -78,7 +78,7 @@ final class ResourceStreamReader
     /** Exact logical chunks except the last. Opt-in read-ahead may advance the
      *  native cursor beyond the yielded chunk in Consume mode.
      *  @param resource $stream
-     *  @return \Generator<int,string,mixed,void>
+     *  @return \Generator<int, string, mixed, void>
      *  @throws \InvalidArgumentException At call time.
      *  @throws ResourceStreamReadExceptionInterface During iteration.
      */
@@ -95,13 +95,13 @@ final class ResourceStreamReader
         self::requireNonnegative($maxBytes);
         return self::withStream($stream, $mode, false,
             static function ($handle) use ($maxBytes, $chunkSize, $readAhead): \Generator {
-                yield from self::blocks($handle, $maxBytes, $chunkSize, true, $readAhead);
+                return self::blocks($handle, $maxBytes, $chunkSize, true, $readAhead);
             });
     }
 
     /** LF-delimited binary lines retaining terminators. May read ahead within a native request.
      *  @param resource $stream
-     *  @return \Generator<int,string,mixed,void>
+     *  @return \Generator<int, string, mixed, void>
      *  @throws \InvalidArgumentException At call time.
      *  @throws ResourceStreamReadExceptionInterface During iteration.
      */
@@ -111,20 +111,25 @@ final class ResourceStreamReader
         self::requireNonnegative($maxLineBytes);
         return self::withStream($stream, $mode, false,
             static function ($handle) use ($maxBytes, $maxLineBytes): \Generator {
-                yield from self::lines($handle, $maxBytes, $maxLineBytes);
+                return self::lines($handle, $maxBytes, $maxLineBytes);
             });
     }
 
     /**
-     * @param \Closure(resource): \Generator<int,string,mixed,void> $consume
-     * @return \Generator<int,string,mixed,void>
+     * @param \Closure(resource): \Generator<int, string, mixed, void> $consume
+     * @return \Generator<int, string, mixed, void>
      */
     private static function withStream(mixed $stream, ResourceStreamReadMode $mode, bool $absolute, \Closure $consume): \Generator
     {
-        foreach (['stream_get_meta_data', 'fread', 'feof', 'set_error_handler', 'restore_error_handler'] as $function) {
-            if (!function_exists($function)) {
-                throw new ResourceStreamReadException('Required native read function is unavailable: ' . $function);
+        // Native PHP function availability is fixed for the process.
+        static $capabilitiesChecked = false;
+        if (!$capabilitiesChecked) {
+            foreach (['stream_get_meta_data', 'fread', 'feof', 'set_error_handler', 'restore_error_handler'] as $function) {
+                if (!function_exists($function)) {
+                    throw new ResourceStreamReadException('Required native read function is unavailable: ' . $function);
+                }
             }
+            $capabilitiesChecked = true;
         }
         $handle = self::requireOpen($stream);
         $position = null;
@@ -180,6 +185,14 @@ final class ResourceStreamReader
             throw new ResourceStreamReadException('Expected an open PHP stream resource.');
         }
         return $stream;
+    }
+
+    /** A previously verified resource cannot change type, but may be closed. */
+    private static function assertStillOpen(mixed $stream): void
+    {
+        if (!is_resource($stream)) {
+            throw new ResourceStreamReadException('Stream is no longer open.');
+        }
     }
 
     private static function requirePositioning(): void
@@ -311,17 +324,18 @@ final class ResourceStreamReader
     {
         set_error_handler(self::nativeWarning(...), E_WARNING | E_NOTICE);
         try {
-            self::requireOpen($handle);
+            self::assertStillOpen($handle);
             if (feof($handle)) {
                 return null;
             }
-            self::requireOpen($handle);
+            self::assertStillOpen($handle);
             $chunk = fread($handle, $length);
             if ($chunk === false || strlen($chunk) > $length) {
                 throw new ResourceStreamReadException('Unable to read stream content.');
             }
             if ($chunk === '') {
-                if (!feof(self::requireOpen($handle))) {
+                self::assertStillOpen($handle);
+                if (!feof($handle)) {
                     throw new ResourceStreamReadException('Stream made no progress before EOF.');
                 }
                 return null;
