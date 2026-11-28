@@ -191,3 +191,44 @@ it('reads transformed bytes from a native read filter in consume mode', function
         fclose($stream);
     }
 });
+
+it('does not consume nonseekable input when rejecting absolute operations and probes exactly one extra byte at a limit', function (): void {
+    if (!function_exists('stream_socket_pair') || PHP_OS_FAMILY === 'Windows') {
+        $this->markTestSkipped('Unix socket pairs required.');
+    }
+    [$source, $sink] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+    try {
+        fwrite($sink, 'abcde');
+        stream_socket_shutdown($sink, STREAM_SHUT_WR);
+        expect(fn () => Reader::readRange($source, 1, 2, Mode::Consume))->toThrow(ResourceStreamSeekException::class);
+        expect(fn () => Reader::readTail($source, 2, Mode::Consume))->toThrow(ResourceStreamSeekException::class);
+        expect(Reader::readPrefix($source, 0))->toBe('');
+        expect(Reader::readPrefix($source, 1))->toBe('a');
+        expect(fn () => Reader::read($source, 2))->toThrow(ResourceStreamReadSizeLimitException::class);
+        expect(Reader::read($source, 1))->toBe('e');
+        expect(is_resource($source))->toBeTrue();
+    } finally {
+        fclose($source);
+        fclose($sink);
+    }
+});
+
+it('reports an actual socket read timeout instead of returning truncated complete content', function (): void {
+    if (!function_exists('stream_socket_pair') || PHP_OS_FAMILY === 'Windows') {
+        $this->markTestSkipped('Unix socket pairs required.');
+    }
+    [$source, $sink] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+    try {
+        expect(stream_set_timeout($source, 0, 20000))->toBeTrue();
+        fwrite($sink, 'abc');
+        expect(fn () => Reader::read($source))->toThrow(ResourceStreamReadException::class);
+        expect(stream_get_meta_data($source)['timed_out'])->toBeTrue();
+        expect(is_resource($source))->toBeTrue();
+        fwrite($sink, 'def');
+        stream_socket_shutdown($sink, STREAM_SHUT_WR);
+        expect(Reader::read($source))->toBe('def');
+    } finally {
+        fclose($source);
+        fclose($sink);
+    }
+});
