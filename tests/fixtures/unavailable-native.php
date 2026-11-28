@@ -13,6 +13,27 @@ fwrite($stream, 'data');
 rewind($stream);
 try {
     if (in_array($argv[1], ['fseek', 'ftell'], true)) {
+        if (Reader::readPrefix($stream, 1, Mode::Consume) !== 'd') {
+            throw new LogicException('Unexpected original prefix.');
+        }
+        try {
+            Reader::readTail($stream, 1, Mode::Consume);
+            throw new LogicException('Expected unavailable tail positioning capability.');
+        } catch (\Componenta\Stdlib\Exception\ResourceStreamSeekException $error) {
+            if (!str_contains($error->getMessage(), 'unavailable')) {
+                throw new LogicException('Unexpected tail failure.', previous: $error);
+            }
+        }
+        if (Reader::read($stream, mode: Mode::Consume) !== 'ata') {
+            throw new LogicException('Tail moved the cursor before checking required capabilities.');
+        }
+        rewind($stream);
+        if ($argv[1] === 'ftell') {
+            if (Reader::readRange($stream, 1, 2, Mode::Consume) !== 'at') {
+                throw new LogicException('Consume range unnecessarily requires ftell.');
+            }
+            rewind($stream);
+        }
         if (Reader::read($stream, mode: Mode::Consume) !== 'data') {
             throw new LogicException('Consume requires unused positioning capabilities.');
         }

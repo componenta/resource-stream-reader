@@ -67,6 +67,8 @@ final class ResourceStreamReader
         self::requireNonnegative($length);
         return self::collect(self::withStream($stream, $mode, true,
             static function ($handle) use ($length): \Generator {
+                // Validate both capabilities before moving a caller-owned cursor.
+                self::requirePositioning();
                 self::seek($handle, 0, SEEK_END);
                 $size = self::tell($handle);
                 $length = min($size, $length);
