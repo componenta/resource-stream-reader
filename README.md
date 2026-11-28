@@ -1,0 +1,46 @@
+# Resource Stream Reader
+
+[Русская документация](README.ru.md)
+
+Bounded binary reading from caller-owned PHP stream resources. PHP 8.4+, no runtime dependencies.
+
+```sh
+composer require componenta/resource-stream-reader
+```
+
+```php
+use Componenta\Stdlib\ResourceStreamReader;
+use Componenta\Stdlib\ResourceStreamReadMode;
+
+$stream = fopen('php://stdin', 'rb');
+foreach (ResourceStreamReader::readChunks($stream, maxBytes: 1048576, mode: ResourceStreamReadMode::Consume) as $chunk) {
+    // Process binary data.
+}
+fclose($stream);
+```
+
+## API
+
+All methods accept an open readable native PHP stream resource as the first argument and an optional mode (Auto by default).
+
+| Method | Arguments after stream | Result |
+| --- | --- | --- |
+| read | ?int $maxBytes = null, ResourceStreamReadMode $mode = Auto | Complete string, limit enforced |
+| readPrefix | int $maxBytes, ResourceStreamReadMode $mode = Auto | At most the requested bytes |
+| readRange | int $offset, int $length, ResourceStreamReadMode $mode = Auto | Absolute range, native seek semantics |
+| readTail | int $length, ResourceStreamReadMode $mode = Auto | Up to the last requested bytes, requires SEEK_END |
+| readChunks | int $chunkSize = 65536, ?int $maxBytes = null, ResourceStreamReadMode $mode = Auto, bool $readAhead = false | One-shot generator of nonempty exact chunks except the last |
+| readLines | ?int $maxBytes = null, ?int $maxLineBytes = null, ResourceStreamReadMode $mode = Auto | One-shot generator of LF-delimited binary lines, preserving terminators |
+
+Auto rewinds seekable streams and restores their original position, otherwise consumes from the current position. PreservePosition requires seeking. Consume reads sequentially from the current position and leaves the cursor at its resulting position. Absolute operations always seek; Auto and PreservePosition restore the prior position.
+
+Negative counts or a nonpositive chunk size throw InvalidArgumentException immediately. Resource validation and I/O are lazy for generators. The caller owns the resource: it is never closed, locked, or switched between blocking and nonblocking modes. Do not concurrently modify or close it during iteration. Restoration runs on exhaustion, failure or destruction; breaking while retaining a generator defers restoration. No error handler is left installed across yields.
+
+Complete reads enforce limits on actual returned bytes, with a one-byte probe at the limit. In Consume mode the probe cannot be undone. Range and prefix do not probe past their length. Range offsets are subject to native seeking; tail requires a meaningful native end. Filtered or unusual streams may not support absolute positioning. Chunk read-ahead is disabled by default; explicitly enabling it for small chunks permits a bounded 64 KiB read buffer and may advance the cursor beyond delivered chunks. Lines may read ahead within one native request. Short positive reads are processed; empty reads without EOF fail rather than spin. A blocking stream can block indefinitely; this is not an async readiness API. Memory depends on chunk size or longest line; complete reads accumulate content.
+
+Expected I/O errors implement ResourceStreamReadExceptionInterface. ResourceStreamReadException covers resource and read failures; ResourceStreamSeekException covers positioning; ResourceStreamPositionRestoreException retains the restoration failure in getPrevious() and any earlier failure in readFailure. ResourceStreamReadSizeLimitException and ResourceStreamReadLineSizeLimitException expose maxBytes and maxLineBytes respectively. Unexpected programming errors propagate unless restoration also fails.
+
+```sh
+composer check
+composer bench
+```

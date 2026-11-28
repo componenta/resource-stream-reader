@@ -1,0 +1,169 @@
+<?php
+
+declare(strict_types=1);
+
+use Componenta\Stdlib\ResourceStreamReader as Reader;
+use Componenta\Stdlib\ResourceStreamReadMode as Mode;
+use Componenta\Stdlib\Exception\ResourceStreamReadException;
+use Componenta\Stdlib\Exception\ResourceStreamReadSizeLimitException;
+use Componenta\Stdlib\Exception\ResourceStreamReadLineSizeLimitException;
+use Componenta\Stdlib\Exception\ResourceStreamSeekException;
+
+function resourceReaderFixture(string $bytes): mixed
+{
+    $stream = fopen('php://memory', 'w+b');
+    fwrite($stream, $bytes);
+    rewind($stream);
+    return $stream;
+}
+
+it('reads binary data from the beginning and restores a seekable cursor', function (): void {
+    $bytes = str_repeat("a\0\xff\r\n", 20000) . 'end';
+    $stream = resourceReaderFixture($bytes);
+    try {
+        fseek($stream, 19);
+        expect(Reader::read($stream, strlen($bytes)))->toBe($bytes)
+            ->and(ftell($stream))->toBe(19);
+        expect(Reader::readPrefix($stream, 17))->toBe(substr($bytes, 0, 17));
+        expect(Reader::readRange($stream, 2, 15))->toBe(substr($bytes, 2, 15));
+        expect(Reader::readRange($stream, strlen($bytes) + 10, 2))->toBe('');
+        expect(Reader::readTail($stream, 13))->toBe(substr($bytes, -13));
+        expect(ftell($stream))->toBe(19)->and(is_resource($stream))->toBeTrue();
+    } finally {
+        fclose($stream);
+    }
+});
+
+it('handles exact and exceeded limits without trusting metadata', function (): void {
+    $stream = resourceReaderFixture('abcd');
+    try {
+        fseek($stream, 2);
+        expect(fn () => Reader::read($stream, 3))->toThrow(ResourceStreamReadSizeLimitException::class);
+        expect(ftell($stream))->toBe(2);
+        expect(Reader::read($stream, 4))->toBe('abcd');
+        expect(Reader::readPrefix($stream, 0))->toBe('');
+        expect(fn () => Reader::read($stream, 0))->toThrow(ResourceStreamReadSizeLimitException::class);
+        expect(fn () => Reader::readChunks($stream, 0))->toThrow(InvalidArgumentException::class);
+        expect(fn () => Reader::readLines($stream, -1))->toThrow(InvalidArgumentException::class);
+    } finally {
+        fclose($stream);
+    }
+});
+
+it('preserves binary chunk boundaries in both read ahead policies', function (int $size, bool $ahead): void {
+    $bytes = str_repeat("a\0\xff\n", 20001) . 'end';
+    $stream = resourceReaderFixture($bytes);
+    try {
+        expect(iterator_to_array(Reader::readChunks($stream, $size, strlen($bytes), readAhead: $ahead)))
+            ->toBe(str_split($bytes, $size));
+        expect(ftell($stream))->toBe(0);
+    } finally {
+        fclose($stream);
+    }
+})->with([1, 3, 8191, 8192, 8193, 65536, 65537])->with([false, true]);
+
+it('does not read ahead of a yielded chunk by default in consume mode', function (): void {
+    $stream = resourceReaderFixture('abcdef');
+    try {
+        fseek($stream, 1);
+        $iterator = Reader::readChunks($stream, 2, mode: Mode::Consume);
+        expect(ftell($stream))->toBe(1);
+        expect($iterator->current())->toBe('bc')->and(ftell($stream))->toBe(3);
+        unset($iterator);
+        expect(ftell($stream))->toBe(3);
+        expect(Reader::read($stream, mode: Mode::Consume))->toBe('def');
+    } finally {
+        fclose($stream);
+    }
+});
+
+it('restores the cursor on lazy exhaustion, destruction and cancellation', function (): void {
+    $stream = resourceReaderFixture("aa\nbb\n");
+    try {
+        fseek($stream, 2);
+        $iterator = Reader::readLines($stream);
+        expect($iterator->current())->toBe("aa\n");
+        unset($iterator);
+        expect(ftell($stream))->toBe(2);
+        $iterator = Reader::readChunks($stream, 2);
+        expect($iterator->current())->toBe('aa');
+        $error = new LogicException('cancelled');
+        try {
+            $iterator->throw($error);
+            throw new LogicException('Expected cancellation.');
+        } catch (LogicException $caught) {
+            expect($caught)->toBe($error);
+        }
+        expect(ftell($stream))->toBe(2);
+        expect(iterator_to_array(Reader::readLines($stream)))->toBe(["aa\n", "bb\n"]);
+        expect(ftell($stream))->toBe(2);
+    } finally {
+        fclose($stream);
+    }
+});
+
+it('retains line terminators and enforces line limits including LF', function (): void {
+    $stream = resourceReaderFixture("\r\n\nabc\0\nlast");
+    try {
+        expect(iterator_to_array(Reader::readLines($stream, maxLineBytes: 5)))->toBe(["\r\n", "\n", "abc\0\n", 'last']);
+        expect(fn () => iterator_to_array(Reader::readLines($stream, maxLineBytes: 4)))->toThrow(ResourceStreamReadLineSizeLimitException::class);
+        expect(ftell($stream))->toBe(0);
+    } finally {
+        fclose($stream);
+    }
+});
+
+it('rejects invalid resources and unreadable modes even for zero length', function (): void {
+    $stream = fopen('php://memory', 'wb');
+    try {
+        // php://memory may be readable regardless of mode, so use a regular write-only file.
+        $path = tempnam(sys_get_temp_dir(), 'resource-reader-');
+        $file = fopen($path, 'wb');
+        try {
+            expect(fn () => Reader::readPrefix($file, 0))->toThrow(ResourceStreamReadException::class);
+        } finally {
+            fclose($file);
+            unlink($path);
+        }
+    } finally {
+        fclose($stream);
+    }
+    expect(fn () => Reader::read($stream))->toThrow(ResourceStreamReadException::class);
+    expect(fn () => Reader::read(null))->toThrow(ResourceStreamReadException::class);
+});
+
+it('consumes nonseekable streams and rejects stalled nonblocking reads', function (): void {
+    if (!function_exists('stream_socket_pair') || PHP_OS_FAMILY === 'Windows') {
+        $this->markTestSkipped('Unix socket pairs required.');
+    }
+    [$source, $sink] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+    try {
+        stream_set_blocking($source, false);
+        expect(fn () => Reader::read($source, mode: Mode::PreservePosition))->toThrow(ResourceStreamSeekException::class);
+        expect(fn () => Reader::read($source))->toThrow(ResourceStreamReadException::class);
+        fwrite($sink, 'abc');
+        stream_socket_shutdown($sink, STREAM_SHUT_WR);
+        expect(Reader::read($source, 3))->toBe('abc');
+        expect(is_resource($source))->toBeTrue();
+    } finally {
+        fclose($source);
+        fclose($sink);
+    }
+});
+
+it('does not leave an error handler installed while a generator is suspended', function (): void {
+    $stream = resourceReaderFixture('abc');
+    $handler = static fn (): bool => true;
+    set_error_handler($handler);
+    try {
+        $iterator = Reader::readChunks($stream, 1);
+        expect($iterator->current())->toBe('a');
+        $previous = set_error_handler(static fn (): bool => false);
+        restore_error_handler();
+        expect($previous)->toBe($handler);
+        unset($iterator);
+    } finally {
+        restore_error_handler();
+        fclose($stream);
+    }
+});
