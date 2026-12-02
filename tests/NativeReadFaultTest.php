@@ -18,7 +18,9 @@ it('handles short native reads, invalid progress and restoration failures withou
     if (!function_exists('proc_open')) {
         $this->markTestSkipped('Subprocess support required.');
     }
-    expect(runNativeReaderFixture([__DIR__ . '/fixtures/native-faults.php']))->toContain('Native faults and cleanup verified.');
+    // The fixture supplies namespaced stand-ins for native functions.
+    expect(runNativeReaderFixture(['-d', 'opcache.enable_cli=0', __DIR__ . '/fixtures/native-faults.php']))
+        ->toContain('Native faults and cleanup verified.');
 });
 
 it('classifies missing native functions and only requires positioning when used', function (string $function): void {

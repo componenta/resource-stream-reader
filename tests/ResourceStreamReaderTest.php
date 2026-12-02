@@ -168,6 +168,41 @@ it('does not leave an error handler installed while a generator is suspended', f
     }
 });
 
+it('restores the application handler between chunk yields in independent fibers', function (): void {
+    $left = resourceReaderFixture('abcd');
+    $right = resourceReaderFixture('wxyz');
+    fseek($left, 1);
+    fseek($right, 2);
+    $read = static function (mixed $stream): void {
+        foreach (Reader::readChunks($stream, 2) as $chunk) {
+            Fiber::suspend($chunk);
+        }
+    };
+    $first = new Fiber($read);
+    $second = new Fiber($read);
+    $notices = [];
+    set_error_handler(static function (int $severity) use (&$notices): bool {
+        $notices[] = $severity;
+        return true;
+    }, E_USER_NOTICE);
+    try {
+        expect($first->start($left))->toBe('ab');
+        expect($second->start($right))->toBe('wx');
+        trigger_error('Test notice between reader yields.', E_USER_NOTICE);
+        expect($notices)->toBe([E_USER_NOTICE]);
+        expect($second->resume())->toBe('yz')->and($first->resume())->toBe('cd');
+        $first->resume();
+        $second->resume();
+        expect($first->isTerminated())->toBeTrue()->and($second->isTerminated())->toBeTrue();
+        expect(ftell($left))->toBe(1)->and(ftell($right))->toBe(2);
+    } finally {
+        unset($first, $second);
+        restore_error_handler();
+        fclose($left);
+        fclose($right);
+    }
+});
+
 it('consumes at most one extra byte when checking a complete-read limit', function (): void {
     $stream = resourceReaderFixture('abcde');
     try {

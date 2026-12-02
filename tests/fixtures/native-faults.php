@@ -8,6 +8,11 @@ namespace Componenta\Stdlib {
         if ($length < 1 || $length > 65536) {
             throw new \LogicException('Unexpected native read size.');
         }
+        $nested = $GLOBALS['readNested'];
+        if ($nested !== null) {
+            $GLOBALS['readNested'] = null;
+            $nested();
+        }
         return match ($GLOBALS['readFault']) {
             'over' => str_repeat('x', $length + 1),
             'stall' => '',
@@ -51,14 +56,19 @@ namespace {
     }
 
     $GLOBALS['readFault'] = null;
+    $GLOBALS['readNested'] = null;
     $GLOBALS['failRestore'] = false;
     $GLOBALS['failEof'] = false;
     $stream = fopen('php://memory', 'w+b');
     $bytes = str_repeat("ab\0\xff\r\n", 15000) . 'end';
     fwrite($stream, $bytes);
     fseek($stream, 3);
-    $handler = static fn (): bool => true;
-    set_error_handler($handler);
+    $handled = [];
+    $handler = static function (int $severity) use (&$handled): bool {
+        $handled[] = $severity;
+        return true;
+    };
+    set_error_handler($handler, E_WARNING | E_USER_NOTICE);
     try {
         foreach ([1, 7, 8, 8191, 8192, 8193, 65536] as $size) {
             foreach ([false, true] as $ahead) {
@@ -70,6 +80,35 @@ namespace {
         verify(Reader::readRange($stream, 13, 19) === substr($bytes, 13, 19), 'Short-read range changed.');
         verify(Reader::readTail($stream, 13) === substr($bytes, -13), 'Short-read tail changed.');
         verify(iterator_to_array(Reader::readLines($stream)) === [...array_fill(0, 15000, "ab\0\xff\r\n"), 'end'], 'Short-read lines changed.');
+
+        $nested = fopen('php://memory', 'w+b');
+        try {
+            fwrite($nested, 'nested');
+            fseek($nested, 2);
+            $GLOBALS['readNested'] = static function () use ($nested): void {
+                verify(Reader::readRange($nested, 1, 3) === 'est', 'Nested range content changed.');
+            };
+            verify(Reader::readPrefix($stream, 4) === substr($bytes, 0, 4), 'Outer prefix content changed.');
+            verify(ftell($stream) === 3 && ftell($nested) === 2, 'Nested reads moved a caller cursor.');
+
+            foreach ([new LogicException('nested callback failure'), new ErrorException('nested read diagnostic')] as $cause) {
+                $GLOBALS['readNested'] = static function () use ($nested, $cause): void {
+                    $GLOBALS['readNested'] = static fn (): never => throw $cause;
+                    Reader::readPrefix($nested, 1);
+                };
+                try {
+                    Reader::readPrefix($stream, 4);
+                    throw new LogicException('Expected nested read failure.');
+                } catch (ResourceStreamReadException $error) {
+                    verify($cause instanceof ErrorException && $error->getPrevious() === $cause, 'Nested diagnostic lost.');
+                } catch (LogicException $error) {
+                    verify($error === $cause, 'Nested programming exception changed.');
+                }
+                verify(ftell($stream) === 3 && ftell($nested) === 2, 'Nested failure moved a caller cursor.');
+            }
+        } finally {
+            fclose($nested);
+        }
 
         foreach (['over', 'stall', 'warning', 'defect', 'eof'] as $fault) {
             $GLOBALS['readFault'] = $fault;
@@ -112,6 +151,9 @@ namespace {
         $previous = set_error_handler(static fn (): bool => false);
         restore_error_handler();
         verify($previous === $handler, 'Caller error handler lost.');
+        @trigger_error('Test warning outside the caller mask.', E_USER_WARNING);
+        trigger_error('Test notice within the caller mask.', E_USER_NOTICE);
+        verify($handled === [E_USER_NOTICE], 'Caller registration levels changed or a native diagnostic escaped.');
         verify(is_resource($stream), 'Caller resource closed.');
         echo "Native faults and cleanup verified.\n";
     } finally {
