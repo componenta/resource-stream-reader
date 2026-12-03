@@ -46,3 +46,5 @@ Expected I/O errors implement ResourceStreamReadExceptionInterface. ResourceStre
 composer check
 composer bench
 ```
+
+On 32-bit PHP, a native end position may wrap to a nonnegative integer. Tail reads verify the reported boundary by reading up to two bytes before using it as an absolute offset. An unrepresentable or unverifiable end raises an expected reader exception rather than returning bytes from a false tail. Position-preserving modes require a representable original cursor; use Consume for large streams whose original position cannot be represented by PHP's integer type.

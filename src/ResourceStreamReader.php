@@ -10,6 +10,7 @@ use Componenta\Stdlib\Exception\ResourceStreamReadLineSizeLimitException;
 use Componenta\Stdlib\Exception\ResourceStreamReadSizeLimitException;
 use Componenta\Stdlib\Exception\ResourceStreamSeekException;
 use Componenta\Stdlib\Exception\ResourceStreamPositionRestoreException;
+use Componenta\Stdlib\Internal\ResourceStreamReadExtent;
 
 /** Bounded binary reads from caller-owned native PHP streams. */
 final class ResourceStreamReader
@@ -71,7 +72,7 @@ final class ResourceStreamReader
                 self::requirePositioning();
                 self::seek($handle, 0, SEEK_END);
                 $size = self::tell($handle);
-                $length = min($size, $length);
+                $length = ResourceStreamReadExtent::tailLength($handle, $size, $length, PHP_INT_SIZE);
                 self::seek($handle, $size - $length);
                 yield from self::blocks($handle, $length, self::READ_CHUNK_BYTES, false);
             }));
