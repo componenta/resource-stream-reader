@@ -18,7 +18,6 @@ use Throwable;
 final class StreamReadOperations
 {
     public const int CHUNK_BYTES = 65536;
-    private const int READ_AHEAD_THRESHOLD = 8192;
 
     private function __construct() {}
 
@@ -27,83 +26,6 @@ final class StreamReadOperations
     {
         if ($value !== null && $value < 0) {
             throw new InvalidArgumentException('Byte counts and offsets must be nonnegative.');
-        }
-    }
-
-    /**
-     * @param Closure(positive-int): (non-empty-string|null) $read
-     *     Return at most the requested bytes, or null only for verified EOF.
-     * @param Closure(int): Throwable $limitFailure
-     * @param non-negative-int|null $maxBytes
-     * @param positive-int $chunkSize
-     * @return Generator<int, string, mixed, void>
-     */
-    public static function blocks(
-        Closure $read,
-        ?int $maxBytes,
-        int $chunkSize,
-        bool $complete,
-        Closure $limitFailure,
-        bool $readAhead = false,
-        bool $coalesce = true,
-    ): Generator {
-        $remaining = $maxBytes;
-        $chunk = '';
-        $readAhead = $readAhead && $chunkSize <= self::READ_AHEAD_THRESHOLD;
-
-        while ($complete || $remaining === null || $remaining > 0) {
-            $wanted = $readAhead
-                ? self::CHUNK_BYTES
-                : min(self::CHUNK_BYTES, $chunkSize - strlen($chunk));
-            // Probe only one byte at a complete-read limit, without integer overflow.
-            $length = $remaining === null ? $wanted : ($remaining <= 0 ? 1 : min($wanted, $remaining));
-            $bytes = $read(max(1, $length));
-            if ($bytes === null) {
-                break;
-            }
-            $count = strlen($bytes);
-            if ($maxBytes !== null) {
-                if ($count > $remaining) {
-                    throw $limitFailure($maxBytes);
-                }
-                $remaining -= $count;
-            }
-
-            if (!$coalesce) {
-                yield $bytes;
-                continue;
-            }
-
-            // The ordinary large-chunk path does not copy or split native blocks.
-            $needed = $chunkSize - strlen($chunk);
-            if ($count <= $needed) {
-                $chunk .= $bytes;
-                if ($count === $needed) {
-                    yield $chunk;
-                    $chunk = '';
-                }
-                continue;
-            }
-
-            // Small logical chunks share a bounded native read buffer. Carry a
-            // partial chunk across short reads; never yield an empty chunk.
-            $offset = 0;
-            if ($chunk !== '') {
-                $chunk .= substr($bytes, 0, $needed);
-                $offset = $needed;
-                yield $chunk;
-                $chunk = '';
-            }
-            while ($count - $offset >= $chunkSize) {
-                yield substr($bytes, $offset, $chunkSize);
-                $offset += $chunkSize;
-            }
-            if ($offset < $count) {
-                $chunk = substr($bytes, $offset);
-            }
-        }
-        if ($chunk !== '') {
-            yield $chunk;
         }
     }
 

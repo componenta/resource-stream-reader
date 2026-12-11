@@ -18,6 +18,9 @@ final class ResourceStreamReader
     /** @use StreamReadLifecycle<resource> */
     use StreamReadLifecycle;
 
+    /** @use StreamReadBlocks<resource> */
+    use StreamReadBlocks;
+
     private function __construct() {}
 
     /** @param resource $stream
@@ -252,25 +255,9 @@ final class ResourceStreamReader
         throw new \ErrorException($message, 0, $severity, $file, $line);
     }
 
-    /**
-     * @param resource $handle
-     * @param non-negative-int|null $maxBytes
-     * @param positive-int $chunkSize
-     * @return \Generator<int, string, mixed, void>
-     * @throws ResourceStreamReadException
-     * @throws ResourceStreamReadSizeLimitException
-     */
-    private static function blocks($handle, ?int $maxBytes, int $chunkSize, bool $complete, bool $readAhead = false, bool $coalesce = true): \Generator
+    private static function blockSizeLimitFailure(int $limit): ResourceStreamReadSizeLimitException
     {
-        return StreamReadOperations::blocks(
-            static fn (int $length): ?string => self::readNative($handle, $length),
-            $maxBytes,
-            $chunkSize,
-            $complete,
-            static fn (int $limit): ResourceStreamReadSizeLimitException => new ResourceStreamReadSizeLimitException($limit),
-            $readAhead,
-            $coalesce,
-        );
+        return new ResourceStreamReadSizeLimitException($limit);
     }
 
     /**
@@ -279,7 +266,7 @@ final class ResourceStreamReader
      * @return non-empty-string|null
      * @throws ResourceStreamReadException
      */
-    private static function readNative($handle, int $length): ?string
+    private static function readBlock(mixed $handle, int $length): ?string
     {
         set_error_handler(self::nativeWarning(...), E_WARNING | E_NOTICE);
         try {
