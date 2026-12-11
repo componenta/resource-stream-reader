@@ -6,7 +6,7 @@ namespace Componenta\Stdlib\Internal;
 
 use Componenta\Stdlib\Exception\ResourceStreamSeekException;
 use Componenta\Stdlib\ResourceStreamReader;
-use Componenta\Stdlib\ResourceStreamReadMode;
+use Componenta\Stdlib\StreamReadMode;
 use Componenta\Stdlib\StreamReadOperations;
 
 /** @internal Verify a narrow native end before using it as an absolute offset. */
@@ -25,7 +25,7 @@ final class ResourceStreamReadExtent
             if (!StreamReadOperations::matchesEnd(
                 $size,
                 static fn (int $offset, int $count): string => ResourceStreamReader::readRange(
-                    $handle, $offset, $count, ResourceStreamReadMode::Consume,
+                    $handle, $offset, $count, StreamReadMode::Consume,
                 ),
             )) {
                 throw new ResourceStreamSeekException('Unable to verify reported stream length.');

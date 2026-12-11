@@ -10,10 +10,10 @@ composer require componenta/resource-stream-reader
 
 ```php
 use Componenta\Stdlib\ResourceStreamReader;
-use Componenta\Stdlib\ResourceStreamReadMode;
+use Componenta\Stdlib\StreamReadMode;
 
 $stream = fopen('php://stdin', 'rb');
-foreach (ResourceStreamReader::readChunks($stream, maxBytes: 1048576, mode: ResourceStreamReadMode::Consume) as $chunk) {
+foreach (ResourceStreamReader::readChunks($stream, maxBytes: 1048576, mode: StreamReadMode::Consume) as $chunk) {
     // Process binary data.
 }
 fclose($stream);
@@ -25,12 +25,12 @@ All methods accept an open readable native PHP stream resource as the first argu
 
 | Method | Arguments after stream | Result |
 | --- | --- | --- |
-| read | ?int $maxBytes = null, ResourceStreamReadMode $mode = Auto | Complete string, limit enforced |
-| readPrefix | int $maxBytes, ResourceStreamReadMode $mode = Auto | At most the requested bytes |
-| readRange | int $offset, int $length, ResourceStreamReadMode $mode = Auto | Absolute range, native seek semantics |
-| readTail | int $length, ResourceStreamReadMode $mode = Auto | Up to the last requested bytes, requires SEEK_END |
-| readChunks | int $chunkSize = 65536, ?int $maxBytes = null, ResourceStreamReadMode $mode = Auto, bool $readAhead = false | One-shot generator of nonempty exact chunks except the last |
-| readLines | ?int $maxBytes = null, ?int $maxLineBytes = null, ResourceStreamReadMode $mode = Auto | One-shot generator of LF-delimited binary lines, preserving terminators |
+| read | ?int $maxBytes = null, StreamReadMode $mode = Auto | Complete string, limit enforced |
+| readPrefix | int $maxBytes, StreamReadMode $mode = Auto | At most the requested bytes |
+| readRange | int $offset, int $length, StreamReadMode $mode = Auto | Absolute range, native seek semantics |
+| readTail | int $length, StreamReadMode $mode = Auto | Up to the last requested bytes, requires SEEK_END |
+| readChunks | int $chunkSize = 65536, ?int $maxBytes = null, StreamReadMode $mode = Auto, bool $readAhead = false | One-shot generator of nonempty exact chunks except the last |
+| readLines | ?int $maxBytes = null, ?int $maxLineBytes = null, StreamReadMode $mode = Auto | One-shot generator of LF-delimited binary lines, preserving terminators |
 
 Auto rewinds seekable streams and restores their original position, otherwise consumes from the current position. PreservePosition requires seeking. Consume reads sequentially from the current position and leaves the cursor at its resulting position. Absolute operations always seek; Auto and PreservePosition restore the prior position.
 

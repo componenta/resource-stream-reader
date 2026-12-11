@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Componenta\Stdlib\ResourceStreamReader as Reader;
-use Componenta\Stdlib\ResourceStreamReadMode as Mode;
+use Componenta\Stdlib\StreamReadMode as Mode;
 use PhpBench\Attributes as Bench;
 
 #[Bench\Revs(100)]

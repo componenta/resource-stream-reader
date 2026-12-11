@@ -139,6 +139,61 @@ final class StreamReadOperations
         }
     }
 
+    /**
+     * Borrow a cursor for a read operation. Save and restore only when the
+     * selected mode requires it. All adapter operations are lazy; cleanup
+     * preserves the primary failure, even when restoration also fails.
+     *
+     * @param Closure(): bool $seekable
+     * @param Closure(): int $tell Adapter validates the native position.
+     * @param Closure(): void $rewind
+     * @param Closure(int): void $restore
+     * @param Closure(): Throwable $notSeekable
+     * @param Closure(Throwable, ?Throwable): Throwable $restoreFailure
+     * @param Closure(): Generator<int, string, mixed, void> $consume
+     * @return Generator<int, string, mixed, void>
+     */
+    public static function positioned(
+        StreamReadMode $mode,
+        bool $absolute,
+        Closure $seekable,
+        Closure $tell,
+        Closure $rewind,
+        Closure $restore,
+        Closure $notSeekable,
+        Closure $restoreFailure,
+        Closure $consume,
+    ): Generator {
+        $position = null;
+        $failure = null;
+        try {
+            if ($absolute || $mode !== StreamReadMode::Consume) {
+                $canSeek = $seekable();
+                if (!$canSeek && ($absolute || $mode === StreamReadMode::PreservePosition)) {
+                    throw $notSeekable();
+                }
+                if ($canSeek && $mode !== StreamReadMode::Consume) {
+                    $position = $tell();
+                    if (!$absolute) {
+                        $rewind();
+                    }
+                }
+            }
+            yield from $consume();
+        } catch (Throwable $error) {
+            $failure = $error;
+            throw $error;
+        } finally {
+            if ($position !== null) {
+                try {
+                    $restore($position);
+                } catch (Throwable $error) {
+                    throw $restoreFailure($error, $failure);
+                }
+            }
+        }
+    }
+
     /** @param iterable<int, string> $chunks */
     public static function collect(iterable $chunks): string
     {

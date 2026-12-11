@@ -11,3 +11,11 @@ No change to the read grammar, signatures, generator cleanup, ownership, limit p
 - [ ] Check the actual consumer graph, consolidate mode/position lifecycle if semantics match.
 - [ ] Native and PSR integration/benchmark/quality results.
 - [ ] No release until all acceptance evidence is available.
+
+## Canonical mode and cursor lifecycle
+
+The [initial shared reader CI](https://github.com/componenta/resource-stream-reader/actions/runs/48872636383) passed all four PHP/OS jobs (46 tests / 172 assertions, PHPStan MAX, 92.7% line coverage, 275/284 mutations detected). The first exact cross-package [integration run](https://github.com/componenta/file-writer/actions/runs/48873371662) passed all four jobs, including native i386 sparse-file contracts and 59,743 independent checks per runtime.
+
+This coordinated change replaces ResourceStreamReadMode with the single StreamReadMode enum owned by the native package, without an old type alias. The breaking native reader candidate must be resolved as 2.0.0; PSR reader's relocated enum is unchanged at its public namespace, and its coordinated candidate uses 1.2.0. The native package conflicts with older PSR readers to prevent two declarations of StreamReadMode. FileReader and integration consumers migrate to the canonical mode. Versions are candidate path metadata only, not published releases.
+
+StreamReadOperations::positioned owns the lazy save/rewind/read/restore state machine and the primary/cleanup exception relationship. Native resource metadata, function availability, scoped warning conversion and transport-specific errors remain in the native adapter. PSR uses the same state machine with its original capability checks, rewind and raw restoration failure. Existing public contract suites remain the acceptance seam; test edits here only migrate the enum name. No thresholds are lowered. Runtime acceptance and paired performance comparison are pending.

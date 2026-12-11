@@ -6,6 +6,9 @@
     "require": {
         "php": "^8.4"
     },
+    "conflict": {
+        "componenta/stream-reader": "<1.2"
+    },
     "require-dev": {
         "pestphp/pest": "^4.0",
         "phpbench/phpbench": "^1.7",

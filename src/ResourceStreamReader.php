@@ -21,7 +21,7 @@ final class ResourceStreamReader
      *  @throws ResourceStreamReadExceptionInterface
      *  @throws \InvalidArgumentException
      */
-    public static function read(mixed $stream, ?int $maxBytes = null, ResourceStreamReadMode $mode = ResourceStreamReadMode::Auto): string
+    public static function read(mixed $stream, ?int $maxBytes = null, StreamReadMode $mode = StreamReadMode::Auto): string
     {
         return StreamReadOperations::collect(self::readChunks($stream, maxBytes: $maxBytes, mode: $mode));
     }
@@ -30,7 +30,7 @@ final class ResourceStreamReader
      *  @throws ResourceStreamReadExceptionInterface
      *  @throws \InvalidArgumentException
      */
-    public static function readPrefix(mixed $stream, int $maxBytes, ResourceStreamReadMode $mode = ResourceStreamReadMode::Auto): string
+    public static function readPrefix(mixed $stream, int $maxBytes, StreamReadMode $mode = StreamReadMode::Auto): string
     {
         StreamReadOperations::requireNonnegative($maxBytes);
         return StreamReadOperations::collect(self::withStream($stream, $mode, false,
@@ -44,7 +44,7 @@ final class ResourceStreamReader
      *  @throws ResourceStreamReadExceptionInterface
      *  @throws \InvalidArgumentException
      */
-    public static function readRange(mixed $stream, int $offset, int $length, ResourceStreamReadMode $mode = ResourceStreamReadMode::Auto): string
+    public static function readRange(mixed $stream, int $offset, int $length, StreamReadMode $mode = StreamReadMode::Auto): string
     {
         StreamReadOperations::requireNonnegative($offset);
         StreamReadOperations::requireNonnegative($length);
@@ -60,7 +60,7 @@ final class ResourceStreamReader
      *  @throws ResourceStreamReadExceptionInterface
      *  @throws \InvalidArgumentException
      */
-    public static function readTail(mixed $stream, int $length, ResourceStreamReadMode $mode = ResourceStreamReadMode::Auto): string
+    public static function readTail(mixed $stream, int $length, StreamReadMode $mode = StreamReadMode::Auto): string
     {
         StreamReadOperations::requireNonnegative($length);
         return StreamReadOperations::collect(self::withStream($stream, $mode, true,
@@ -86,7 +86,7 @@ final class ResourceStreamReader
         mixed $stream,
         int $chunkSize = StreamReadOperations::CHUNK_BYTES,
         ?int $maxBytes = null,
-        ResourceStreamReadMode $mode = ResourceStreamReadMode::Auto,
+        StreamReadMode $mode = StreamReadMode::Auto,
         bool $readAhead = false,
     ): \Generator {
         if ($chunkSize < 1) {
@@ -105,7 +105,7 @@ final class ResourceStreamReader
      *  @throws \InvalidArgumentException At call time.
      *  @throws ResourceStreamReadExceptionInterface During iteration.
      */
-    public static function readLines(mixed $stream, ?int $maxBytes = null, ?int $maxLineBytes = null, ResourceStreamReadMode $mode = ResourceStreamReadMode::Auto): \Generator
+    public static function readLines(mixed $stream, ?int $maxBytes = null, ?int $maxLineBytes = null, StreamReadMode $mode = StreamReadMode::Auto): \Generator
     {
         StreamReadOperations::requireNonnegative($maxBytes);
         StreamReadOperations::requireNonnegative($maxLineBytes);
@@ -119,7 +119,7 @@ final class ResourceStreamReader
      * @param \Closure(resource): \Generator<int, string, mixed, void> $consume
      * @return \Generator<int, string, mixed, void>
      */
-    private static function withStream(mixed $stream, ResourceStreamReadMode $mode, bool $absolute, \Closure $consume): \Generator
+    private static function withStream(mixed $stream, StreamReadMode $mode, bool $absolute, \Closure $consume): \Generator
     {
         // Native PHP function availability is fixed for the process.
         static $capabilitiesChecked = false;
@@ -132,8 +132,6 @@ final class ResourceStreamReader
             $capabilitiesChecked = true;
         }
         $handle = self::requireOpen($stream);
-        $position = null;
-        $failure = null;
         set_error_handler(self::nativeWarning(...), E_WARNING | E_NOTICE);
         try {
             $metadata = stream_get_meta_data($handle);
@@ -147,35 +145,33 @@ final class ResourceStreamReader
             throw new ResourceStreamReadException('Stream is not readable.');
         }
 
-        try {
-            if ($absolute || $mode !== ResourceStreamReadMode::Consume) {
-                $seekable = $metadata['seekable'];
-                if (!$seekable && ($absolute || $mode === ResourceStreamReadMode::PreservePosition)) {
-                    throw new ResourceStreamSeekException('Stream is not seekable.');
-                }
-                if ($seekable && $mode !== ResourceStreamReadMode::Consume) {
-                    self::requirePositioning();
-                    $position = self::tell($handle);
-                    if (!$absolute) {
-                        self::seek($handle, 0);
-                    }
-                } elseif ($absolute && !function_exists('fseek')) {
+        yield from StreamReadOperations::positioned(
+            $mode,
+            $absolute,
+            static function () use ($metadata, $absolute, $mode): bool {
+                // In absolute Consume mode no saved cursor is needed,
+                // but the native seek capability must still be available.
+                if ($metadata['seekable'] && $absolute && $mode === StreamReadMode::Consume && !function_exists('fseek')) {
                     throw new ResourceStreamSeekException('Native stream seeking is unavailable.');
                 }
-            }
-            yield from $consume($handle);
-        } catch (\Throwable $error) {
-            $failure = $error;
-            throw $error;
-        } finally {
-            if ($position !== null) {
-                try {
-                    self::seek($handle, $position);
-                } catch (\Throwable $error) {
-                    throw new ResourceStreamPositionRestoreException($error, $failure);
-                }
-            }
-        }
+                return $metadata['seekable'];
+            },
+            /** @return non-negative-int */
+            static function () use ($handle): int {
+                self::requirePositioning();
+                return self::tell($handle);
+            },
+            static function () use ($handle): void {
+                self::seek($handle, 0);
+            },
+            static function (int $position) use ($handle): void {
+                self::seek($handle, $position);
+            },
+            static fn (): ResourceStreamSeekException => new ResourceStreamSeekException('Stream is not seekable.'),
+            static fn (\Throwable $error, ?\Throwable $failure): ResourceStreamPositionRestoreException =>
+                new ResourceStreamPositionRestoreException($error, $failure),
+            static fn (): \Generator => $consume($handle),
+        );
     }
 
     /** @return resource */

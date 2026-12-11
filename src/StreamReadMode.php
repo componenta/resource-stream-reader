@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Stdlib;
 
-enum ResourceStreamReadMode
+enum StreamReadMode
 {
     /** Seekable: read from start and restore; otherwise consume. */
     case Auto;
