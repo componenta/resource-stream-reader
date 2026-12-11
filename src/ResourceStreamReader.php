@@ -39,10 +39,10 @@ final class ResourceStreamReader
     public static function readPrefix(mixed $stream, int $maxBytes, StreamReadMode $mode = StreamReadMode::Auto): string
     {
         StreamReadOperations::requireNonnegative($maxBytes);
-        return StreamReadOperations::collect(self::withStream($stream, $mode, false,
-            static function ($handle) use ($maxBytes): \Generator {
-                return self::blocks($handle, $maxBytes, StreamReadOperations::CHUNK_BYTES, false);
-            }));
+        return StreamReadOperations::collect(self::withStream(
+            $stream, $mode, false,
+            self::blocks($stream, $maxBytes, StreamReadOperations::CHUNK_BYTES, false),
+        ));
     }
 
     /** Absolute offset; requires a seekable stream.
@@ -54,11 +54,9 @@ final class ResourceStreamReader
     {
         StreamReadOperations::requireNonnegative($offset);
         StreamReadOperations::requireNonnegative($length);
-        return StreamReadOperations::collect(self::withStream($stream, $mode, true,
-            static function ($handle) use ($offset, $length): \Generator {
-                self::seek($handle, $offset);
-                yield from self::blocks($handle, $length, StreamReadOperations::CHUNK_BYTES, false);
-            }));
+        return StreamReadOperations::collect(self::withStream(
+            $stream, $mode, true, self::rangeBlocks($stream, $offset, $length),
+        ));
     }
 
     /** Seek to the native end; requires a stream supporting SEEK_END.
@@ -69,16 +67,9 @@ final class ResourceStreamReader
     public static function readTail(mixed $stream, int $length, StreamReadMode $mode = StreamReadMode::Auto): string
     {
         StreamReadOperations::requireNonnegative($length);
-        return StreamReadOperations::collect(self::withStream($stream, $mode, true,
-            static function ($handle) use ($length): \Generator {
-                // Validate both capabilities before moving a caller-owned cursor.
-                self::requirePositioning();
-                self::seek($handle, 0, SEEK_END);
-                $size = self::tell($handle);
-                $length = ResourceStreamReadExtent::tailLength($handle, $size, $length, PHP_INT_SIZE);
-                self::seek($handle, $size - $length);
-                yield from self::blocks($handle, $length, StreamReadOperations::CHUNK_BYTES, false);
-            }));
+        return StreamReadOperations::collect(self::withStream(
+            $stream, $mode, true, self::tailBlocks($stream, $length),
+        ));
     }
 
     /** Exact logical chunks except the last. Opt-in read-ahead may advance the
@@ -99,10 +90,9 @@ final class ResourceStreamReader
             throw new \InvalidArgumentException('The chunk size must be positive.');
         }
         StreamReadOperations::requireNonnegative($maxBytes);
-        return self::withStream($stream, $mode, false,
-            static function ($handle) use ($maxBytes, $chunkSize, $readAhead): \Generator {
-                return self::blocks($handle, $maxBytes, $chunkSize, true, $readAhead);
-            });
+        return self::withStream(
+            $stream, $mode, false, self::blocks($stream, $maxBytes, $chunkSize, true, $readAhead),
+        );
     }
 
     /** LF-delimited binary lines retaining terminators. May read ahead within a native request.
@@ -115,10 +105,37 @@ final class ResourceStreamReader
     {
         StreamReadOperations::requireNonnegative($maxBytes);
         StreamReadOperations::requireNonnegative($maxLineBytes);
-        return self::withStream($stream, $mode, false,
-            static function ($handle) use ($maxBytes, $maxLineBytes): \Generator {
-                return self::lines($handle, $maxBytes, $maxLineBytes);
-            });
+        return self::withStream(
+            $stream, $mode, false, self::lines($stream, $maxBytes, $maxLineBytes),
+        );
+    }
+
+    /**
+     * @param resource $stream
+     * @param non-negative-int $offset
+     * @param non-negative-int $length
+     * @return \Generator<int, string, mixed, void>
+     */
+    private static function rangeBlocks(mixed $stream, int $offset, int $length): \Generator
+    {
+        self::seek($stream, $offset);
+        yield from self::blocks($stream, $length, StreamReadOperations::CHUNK_BYTES, false);
+    }
+
+    /**
+     * @param resource $stream
+     * @param non-negative-int $length
+     * @return \Generator<int, string, mixed, void>
+     */
+    private static function tailBlocks(mixed $stream, int $length): \Generator
+    {
+        // Validate both capabilities before moving a caller-owned cursor.
+        self::requirePositioning();
+        self::seek($stream, 0, SEEK_END);
+        $size = self::tell($stream);
+        $length = ResourceStreamReadExtent::tailLength($stream, $size, $length, PHP_INT_SIZE);
+        self::seek($stream, $size - $length);
+        yield from self::blocks($stream, $length, StreamReadOperations::CHUNK_BYTES, false);
     }
 
     /** @param resource $stream */

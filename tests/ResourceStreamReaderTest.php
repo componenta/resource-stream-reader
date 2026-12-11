@@ -102,6 +102,19 @@ it('restores the cursor on lazy exhaustion, destruction and cancellation', funct
     }
 });
 
+it('does not access a closed resource until a lazy reader is started', function (): void {
+    $stream = resourceReaderFixture("aa\nbb\n");
+    fclose($stream);
+
+    // Construction and abandonment of an unstarted iterator are harmless.
+    $chunks = Reader::readChunks($stream, 2);
+    $lines = Reader::readLines($stream);
+    unset($chunks, $lines);
+
+    expect(fn () => Reader::readChunks($stream, 2)->current())->toThrow(ResourceStreamReadException::class);
+    expect(fn () => Reader::readLines($stream)->current())->toThrow(ResourceStreamReadException::class);
+});
+
 it('retains line terminators and enforces line limits including LF', function (): void {
     $stream = resourceReaderFixture("\r\n\nabc\0\nlast");
     try {

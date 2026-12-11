@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Componenta\Stdlib;
 
-use Closure;
 use Generator;
 use Throwable;
 
@@ -38,10 +37,10 @@ trait StreamReadLifecycle
      * failure, including when restoring the original cursor also fails.
      *
      * @param TStream $stream
-     * @param Closure(TStream): Generator<int, string, mixed, void> $consume
+     * @param Generator<int, string, mixed, void> $consume
      * @return Generator<int, string, mixed, void>
      */
-    private static function withStream(mixed $stream, StreamReadMode $mode, bool $absolute, Closure $consume): Generator
+    private static function withStream(mixed $stream, StreamReadMode $mode, bool $absolute, Generator $consume): Generator
     {
         $position = null;
         $failure = null;
@@ -58,7 +57,7 @@ trait StreamReadLifecycle
                     }
                 }
             }
-            yield from $consume($stream);
+            yield from $consume;
         } catch (Throwable $error) {
             $failure = $error;
             throw $error;
