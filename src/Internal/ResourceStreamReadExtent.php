@@ -7,6 +7,7 @@ namespace Componenta\Stdlib\Internal;
 use Componenta\Stdlib\Exception\ResourceStreamSeekException;
 use Componenta\Stdlib\ResourceStreamReader;
 use Componenta\Stdlib\ResourceStreamReadMode;
+use Componenta\Stdlib\StreamReadOperations;
 
 /** @internal Verify a narrow native end before using it as an absolute offset. */
 final class ResourceStreamReadExtent
@@ -21,13 +22,12 @@ final class ResourceStreamReadExtent
         if ($integerBytes === 4) {
             // A wrapped position can be positive. Check its last byte and EOF.
             // Absolute range reads do not depend on potentially wrapped size.
-            $boundary = ResourceStreamReader::readRange(
-                $handle,
-                max(0, $size - 1),
-                $size === 0 ? 1 : 2,
-                ResourceStreamReadMode::Consume,
-            );
-            if (strlen($boundary) !== ($size === 0 ? 0 : 1)) {
+            if (!StreamReadOperations::matchesEnd(
+                $size,
+                static fn (int $offset, int $count): string => ResourceStreamReader::readRange(
+                    $handle, $offset, $count, ResourceStreamReadMode::Consume,
+                ),
+            )) {
                 throw new ResourceStreamSeekException('Unable to verify reported stream length.');
             }
         }

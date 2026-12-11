@@ -1,0 +1,13 @@
+# Stream I/O unification — bounded read phase
+
+Native baseline `e7e8d2886d9fbc311655c6f10531ef124bf41522`; PSR reader baseline `c45949ee1b663a337bfa6dddd4421920b72ef69b`; file reader baseline `b96dba6e070b05315bf38f662f4a7d0869673474`.
+
+StreamReadOperations is the PHP-only owner of common bounded blocks, logical chunk coalescing/read-ahead, LF-delimited lines, byte/line budgets, collection and end verification. The transport must return a nonempty string no longer than requested or null at verified EOF. Native metadata, scoped warnings, open-resource checks, actual reads/seeks, positioning cleanup and native exception classes stay in ResourceStreamReader. PSR and file consumers use the exact same core without a PSR dependency in native readers.
+
+No change to the read grammar, signatures, generator cleanup, ownership, limit probing or exception contracts is intended. Existing read modes are retained only during the staged migration; replacing them with one canonical mode requires coordinated consumers. Reuse the current public reader seams and existing tests; do not lower existing coverage/mutation gates. Candidate checks, native 32-bit positioning and sparse-file cases, cross-package read parity and paired performance comparison are required before acceptance.
+
+- [ ] PSR reader delegates the bounded loop, lines and extent predicate.
+- [ ] FileReader delegates the narrow-size predicate; preserve its exception contract.
+- [ ] Check the actual consumer graph, consolidate mode/position lifecycle if semantics match.
+- [ ] Native and PSR integration/benchmark/quality results.
+- [ ] No release until all acceptance evidence is available.
