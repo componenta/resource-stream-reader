@@ -15,6 +15,9 @@ use Componenta\Stdlib\Internal\ResourceStreamReadExtent;
 /** Bounded binary reads from caller-owned native PHP streams. */
 final class ResourceStreamReader
 {
+    /** @use StreamReadLifecycle<resource> */
+    use StreamReadLifecycle;
+
     private function __construct() {}
 
     /** @param resource $stream
@@ -115,11 +118,8 @@ final class ResourceStreamReader
             });
     }
 
-    /**
-     * @param \Closure(resource): \Generator<int, string, mixed, void> $consume
-     * @return \Generator<int, string, mixed, void>
-     */
-    private static function withStream(mixed $stream, StreamReadMode $mode, bool $absolute, \Closure $consume): \Generator
+    /** @param resource $stream */
+    private static function prepareRead(mixed $stream, StreamReadMode $mode, bool $absolute): bool
     {
         // Native PHP function availability is fixed for the process.
         static $capabilitiesChecked = false;
@@ -145,35 +145,42 @@ final class ResourceStreamReader
             throw new ResourceStreamReadException('Stream is not readable.');
         }
 
-        $operation = static function () use ($consume, $handle): \Generator {
-            return $consume($handle);
-        };
-        yield from StreamReadOperations::positioned(
-            $mode,
-            $absolute,
-            static function () use ($metadata, $absolute, $mode): bool {
-                // In absolute Consume mode no saved cursor is needed,
-                // but the native seek capability must still be available.
-                if ($metadata['seekable'] && $absolute && $mode === StreamReadMode::Consume && !function_exists('fseek')) {
-                    throw new ResourceStreamSeekException('Native stream seeking is unavailable.');
-                }
-                return $metadata['seekable'];
-            },
-            static function () use ($handle): int {
-                self::requirePositioning();
-                return self::tell($handle);
-            },
-            static function () use ($handle): void {
-                self::seek($handle, 0);
-            },
-            static function (int $position) use ($handle): void {
-                self::seek($handle, $position);
-            },
-            static fn (): ResourceStreamSeekException => new ResourceStreamSeekException('Stream is not seekable.'),
-            static fn (\Throwable $error, ?\Throwable $failure): ResourceStreamPositionRestoreException =>
-                new ResourceStreamPositionRestoreException($error, $failure),
-            $operation,
-        );
+        $seekable = $metadata['seekable'];
+        // An absolute consuming read requires fseek but not a saved cursor.
+        // Preserve the nonseekable rejection before testing that capability.
+        if ($seekable && $absolute && $mode === StreamReadMode::Consume && !function_exists('fseek')) {
+            throw new ResourceStreamSeekException('Native stream seeking is unavailable.');
+        }
+        return $seekable;
+    }
+
+    /** @param resource $stream */
+    private static function saveReadPosition(mixed $stream): int
+    {
+        self::requirePositioning();
+        return self::tell($stream);
+    }
+
+    /** @param resource $stream */
+    private static function rewindForRead(mixed $stream): void
+    {
+        self::seek($stream, 0);
+    }
+
+    /** @param resource $stream */
+    private static function restoreReadPosition(mixed $stream, int $position): void
+    {
+        self::seek($stream, $position);
+    }
+
+    private static function notSeekable(): ResourceStreamSeekException
+    {
+        return new ResourceStreamSeekException('Stream is not seekable.');
+    }
+
+    private static function restorationFailure(\Throwable $error, ?\Throwable $failure): ResourceStreamPositionRestoreException
+    {
+        return new ResourceStreamPositionRestoreException($error, $failure);
     }
 
     /** @return resource */
