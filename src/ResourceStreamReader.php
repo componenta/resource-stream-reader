@@ -145,6 +145,9 @@ final class ResourceStreamReader
             throw new ResourceStreamReadException('Stream is not readable.');
         }
 
+        $operation = static function () use ($consume, $handle): \Generator {
+            return $consume($handle);
+        };
         yield from StreamReadOperations::positioned(
             $mode,
             $absolute,
@@ -156,7 +159,6 @@ final class ResourceStreamReader
                 }
                 return $metadata['seekable'];
             },
-            /** @return non-negative-int */
             static function () use ($handle): int {
                 self::requirePositioning();
                 return self::tell($handle);
@@ -170,7 +172,7 @@ final class ResourceStreamReader
             static fn (): ResourceStreamSeekException => new ResourceStreamSeekException('Stream is not seekable.'),
             static fn (\Throwable $error, ?\Throwable $failure): ResourceStreamPositionRestoreException =>
                 new ResourceStreamPositionRestoreException($error, $failure),
-            static fn (): \Generator => $consume($handle),
+            $operation,
         );
     }
 
