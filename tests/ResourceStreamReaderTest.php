@@ -181,6 +181,53 @@ it('does not leave an error handler installed while a generator is suspended', f
     }
 });
 
+it('restores each current application handler across repeated reads and failures', function (): void {
+    $stream = resourceReaderFixture('abcdef');
+    $probe = static fn (): bool => true;
+    try {
+        $handlers = [static fn (): bool => true, static fn (): bool => false];
+        foreach ($handlers as $handler) {
+            set_error_handler($handler);
+            try {
+                fseek($stream, 3);
+                $operations = [
+                    [static fn () => Reader::readPrefix($stream, 2), 'ab'],
+                    [static fn () => Reader::readRange($stream, 1, 2), 'bc'],
+                    [static fn () => Reader::readTail($stream, 2), 'ef'],
+                ];
+                foreach ($operations as [$read, $expected]) {
+                    expect($read())->toBe($expected)
+                        ->and(ftell($stream))->toBe(3);
+                    $previous = set_error_handler($probe);
+                    restore_error_handler();
+                    expect($previous)->toBe($handler);
+                }
+                expect(fn () => Reader::read($stream, 2))->toThrow(ResourceStreamReadSizeLimitException::class);
+                expect(ftell($stream))->toBe(3);
+                $previous = set_error_handler($probe);
+                restore_error_handler();
+                expect($previous)->toBe($handler);
+
+                $iterator = Reader::readChunks($stream, 2);
+                expect($iterator->current())->toBe('ab');
+                $previous = set_error_handler($probe);
+                restore_error_handler();
+                expect($previous)->toBe($handler);
+                unset($iterator);
+                expect(ftell($stream))->toBe(3);
+                $previous = set_error_handler($probe);
+                restore_error_handler();
+                expect($previous)->toBe($handler);
+            } finally {
+                restore_error_handler();
+            }
+        }
+        expect(is_resource($stream))->toBeTrue();
+    } finally {
+        fclose($stream);
+    }
+});
+
 it('restores the application handler between chunk yields in independent fibers', function (): void {
     $left = resourceReaderFixture('abcd');
     $right = resourceReaderFixture('wxyz');

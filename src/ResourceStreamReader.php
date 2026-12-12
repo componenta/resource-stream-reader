@@ -21,6 +21,9 @@ final class ResourceStreamReader
     /** @use StreamReadBlocks<resource> */
     use StreamReadBlocks;
 
+    /** @var (\Closure(int, string, string, int): never)|null */
+    private static ?\Closure $warningHandler = null;
+
     private function __construct() {}
 
     /** @param resource $stream
@@ -152,7 +155,7 @@ final class ResourceStreamReader
             $capabilitiesChecked = true;
         }
         $handle = self::requireOpen($stream);
-        set_error_handler(self::nativeWarning(...), E_WARNING | E_NOTICE);
+        set_error_handler(self::$warningHandler ??= self::nativeWarning(...), E_WARNING | E_NOTICE);
         try {
             $metadata = stream_get_meta_data($handle);
             self::requireOpen($handle);
@@ -233,7 +236,7 @@ final class ResourceStreamReader
         if (!function_exists('fseek')) {
             throw new ResourceStreamSeekException('Native stream seeking is unavailable.');
         }
-        set_error_handler(self::nativeWarning(...), E_WARNING | E_NOTICE);
+        set_error_handler(self::$warningHandler ??= self::nativeWarning(...), E_WARNING | E_NOTICE);
         try {
             if (fseek(self::requireOpen($handle), $offset, $whence) !== 0) {
                 throw new ResourceStreamSeekException('Unable to seek stream.');
@@ -253,7 +256,7 @@ final class ResourceStreamReader
         if (!function_exists('ftell')) {
             throw new ResourceStreamSeekException('Native stream positioning is unavailable.');
         }
-        set_error_handler(self::nativeWarning(...), E_WARNING | E_NOTICE);
+        set_error_handler(self::$warningHandler ??= self::nativeWarning(...), E_WARNING | E_NOTICE);
         try {
             $position = ftell(self::requireOpen($handle));
             if ($position === false || $position < 0) {
@@ -285,7 +288,7 @@ final class ResourceStreamReader
      */
     private static function readBlock(mixed $handle, int $length): ?string
     {
-        set_error_handler(self::nativeWarning(...), E_WARNING | E_NOTICE);
+        set_error_handler(self::$warningHandler ??= self::nativeWarning(...), E_WARNING | E_NOTICE);
         try {
             self::assertStillOpen($handle);
             if (feof($handle)) {
