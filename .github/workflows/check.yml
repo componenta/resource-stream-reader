@@ -15,6 +15,13 @@ jobs:
         php: ['8.4', '8.5']
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        if: runner.os == 'Linux' && matrix.php == '8.5'
+        with:
+          repository: componenta/stream-reader
+          ref: de397fa656cdf99f0ee2cd69461696cd8ba17fe3
+          path: .integration-stream-reader
+          persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
@@ -26,6 +33,19 @@ jobs:
         shell: bash
         run: find src tests benchmarks -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: composer check
+      - name: Include PSR adaptive prefix contract tests
+        if: runner.os == 'Linux' && matrix.php == '8.5'
+        shell: bash
+        env:
+          COMPOSER_ROOT_VERSION: '2.0.0'
+        run: |
+          set -euo pipefail
+          test "$(git -C .integration-stream-reader rev-parse HEAD)" = "de397fa656cdf99f0ee2cd69461696cd8ba17fe3"
+          composer config --json repositories.verified-psr-reader '{"type":"path","url":".integration-stream-reader","options":{"symlink":false,"versions":{"componenta/stream-reader":"1.2.0"}}}'
+          composer require --dev --no-update --no-interaction 'componenta/stream-reader:1.2.0' 'guzzlehttp/psr7:^2.7'
+          composer update componenta/stream-reader guzzlehttp/psr7 --with-dependencies --no-interaction --prefer-dist --no-progress
+          diff -qr .integration-stream-reader/src vendor/componenta/stream-reader/src
+          cp .integration-stream-reader/tests/AdaptivePrefixTest.php tests/PsrAdaptivePrefixContractTest.php
       - run: vendor/bin/pest --coverage --min=90
         if: runner.os == 'Linux' && matrix.php == '8.5'
       - name: Measure full-source mutation score
