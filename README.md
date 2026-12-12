@@ -5,7 +5,7 @@
 Bounded binary reading from caller-owned PHP stream resources. PHP 8.4+, no runtime dependencies.
 
 ```sh
-composer require componenta/resource-stream-reader
+composer require componenta/resource-stream-reader:^2.0
 ```
 
 ```php
@@ -18,6 +18,8 @@ foreach (ResourceStreamReader::readChunks($stream, maxBytes: 1048576, mode: Stre
 }
 fclose($stream);
 ```
+
+Version 2 uses the shared `Componenta\Stdlib\StreamReadMode` enum in place of `ResourceStreamReadMode`.
 
 ## API
 

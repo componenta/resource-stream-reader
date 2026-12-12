@@ -5,8 +5,10 @@
 Чтение двоичных данных из открытых ресурсов потоков PHP с ограничениями размера. PHP 8.4+, без зависимостей времени выполнения.
 
 ```sh
-composer require componenta/resource-stream-reader
+composer require componenta/resource-stream-reader:^2.0
 ```
+
+В версии 2 вместо `ResourceStreamReadMode` используется общий enum `Componenta\Stdlib\StreamReadMode`.
 
 Класс Componenta\Stdlib\ResourceStreamReader предоставляет следующие статические методы. Первый аргумент каждого метода — открытый читаемый ресурс PHP.
 
