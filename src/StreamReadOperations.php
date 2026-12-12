@@ -14,6 +14,8 @@ use Throwable;
  *
  * The adapter validates individual reads and reports EOF as null. It
  * owns positioning, diagnostics, failure translation and stream lifetime.
+ *
+ * @internal Shared by Componenta readers.
  */
 final class StreamReadOperations
 {
@@ -59,6 +61,58 @@ final class StreamReadOperations
         if ($line !== '') {
             yield $line;
         }
+    }
+
+    /**
+     * @phpstan-assert positive-int $probeBytes
+     * @phpstan-assert positive-int $maxBytes
+     */
+    public static function requireValidProbeSize(int $probeBytes, int $maxBytes): void
+    {
+        if ($probeBytes < 1 || $probeBytes > $maxBytes) {
+            throw new InvalidArgumentException('Probe size must be positive and no greater than the prefix budget.');
+        }
+    }
+
+    /**
+     * The producer reads up to the shared target before advancing to the next stage.
+     *
+     * @param Generator<int, string, mixed, void> $chunks
+     * @param callable(string): (bool|int) $requiresMore
+     */
+    public static function collectAdaptivePrefix(
+        Generator $chunks,
+        int &$targetBytes,
+        int $maxBytes,
+        callable $requiresMore,
+    ): string {
+        $prefix = '';
+        foreach ($chunks as $chunk) {
+            $prefix .= $chunk;
+            if (strlen($prefix) === $targetBytes && $targetBytes < $maxBytes) {
+                try {
+                    // The callback can return a value outside its documented type.
+                    /** @var mixed $decision */
+                    $decision = $requiresMore($prefix);
+                    if (is_int($decision)) {
+                        if ($decision <= $targetBytes || $decision > $maxBytes) {
+                            throw new InvalidArgumentException('Requested prefix must grow within the byte budget.');
+                        }
+                        $targetBytes = $decision;
+                    } elseif ($decision === true) {
+                        $targetBytes = $maxBytes;
+                    } elseif ($decision !== false) {
+                        throw new InvalidArgumentException('Prefix decision must be a boolean or integer.');
+                    }
+                } catch (Throwable $error) {
+                    // Deliver the failure to the active read and cleanup scope.
+                    $chunks->throw($error);
+                    throw $error;
+                }
+            }
+        }
+
+        return $prefix;
     }
 
     /** @param iterable<int, string> $chunks */

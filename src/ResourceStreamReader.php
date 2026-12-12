@@ -35,7 +35,8 @@ final class ResourceStreamReader
         return StreamReadOperations::collect(self::readChunks($stream, maxBytes: $maxBytes, mode: $mode));
     }
 
-    /** @param resource $stream
+    /** Read up to maxBytes from the position selected by the mode.
+     * @param resource $stream
      *  @throws ResourceStreamReadExceptionInterface
      *  @throws \InvalidArgumentException
      */

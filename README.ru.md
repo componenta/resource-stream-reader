@@ -12,12 +12,12 @@ composer require componenta/resource-stream-reader
 
 | Метод | Остальные аргументы | Результат |
 | --- | --- | --- |
-| read | ?int $maxBytes = null, ResourceStreamReadMode $mode = Auto | Полное содержимое с контролем лимита |
-| readPrefix | int $maxBytes, ResourceStreamReadMode $mode = Auto | Не более указанного числа байтов |
-| readRange | int $offset, int $length, ResourceStreamReadMode $mode = Auto | Абсолютный диапазон |
-| readTail | int $length, ResourceStreamReadMode $mode = Auto | Последние байты; требуется SEEK_END |
-| readChunks | int $chunkSize = 65536, ?int $maxBytes = null, ResourceStreamReadMode $mode = Auto, bool $readAhead = false | Генератор непустых блоков заданного размера, кроме последнего |
-| readLines | ?int $maxBytes = null, ?int $maxLineBytes = null, ResourceStreamReadMode $mode = Auto | Генератор строк с сохранением LF и CRLF |
+| read | ?int $maxBytes = null, StreamReadMode $mode = Auto | Полное содержимое с контролем лимита |
+| readPrefix | int $maxBytes, StreamReadMode $mode = Auto | Не более указанного числа байтов |
+| readRange | int $offset, int $length, StreamReadMode $mode = Auto | Абсолютный диапазон |
+| readTail | int $length, StreamReadMode $mode = Auto | Последние байты; требуется SEEK_END |
+| readChunks | int $chunkSize = 65536, ?int $maxBytes = null, StreamReadMode $mode = Auto, bool $readAhead = false | Генератор непустых блоков заданного размера, кроме последнего |
+| readLines | ?int $maxBytes = null, ?int $maxLineBytes = null, StreamReadMode $mode = Auto | Генератор строк с сохранением LF и CRLF |
 
 Auto читает перемещаемый поток с начала и восстанавливает позицию, иначе читает с текущей позиции. PreservePosition требует возможности позиционирования. Consume не восстанавливает позицию. Абсолютные операции всегда позиционируют поток.
 

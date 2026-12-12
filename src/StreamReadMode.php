@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace Componenta\Stdlib;
 
+/**
+ * Selects the starting position and restoration policy for stream reads.
+ * Range and tail reads determine their starting offset in every mode.
+ */
 enum StreamReadMode
 {
-    /** Seekable: read from start and restore; otherwise consume. */
+    /** Rewind and restore a seekable stream. Read forward on other streams. */
     case Auto;
-    /** Require seeking and restore the original position. */
+    /** Require a seekable stream. Rewind for sequential reads and restore the original position. */
     case PreservePosition;
-    /** Consume from the current position; absolute reads seek explicitly. */
+    /** Read from the current position for sequential reads and leave the cursor after the read. */
     case Consume;
 }
