@@ -91,9 +91,12 @@ final class StreamReadOperations
             $prefix .= $chunk;
             if (strlen($prefix) === $targetBytes && $targetBytes < $maxBytes) {
                 try {
-                    // The callback can return a value outside its documented type.
+                    // A callback taking its argument by reference must not change
+                    // the accumulated bytes. Release the copy before appending.
+                    $probe = $prefix;
                     /** @var mixed $decision */
-                    $decision = $requiresMore($prefix);
+                    $decision = $requiresMore($probe);
+                    unset($probe);
                     if (is_int($decision)) {
                         if ($decision <= $targetBytes || $decision > $maxBytes) {
                             throw new InvalidArgumentException('Requested prefix must grow within the byte budget.');

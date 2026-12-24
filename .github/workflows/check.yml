@@ -19,7 +19,7 @@ jobs:
         if: runner.os == 'Linux' && matrix.php == '8.5'
         with:
           repository: componenta/stream-reader
-          ref: de397fa656cdf99f0ee2cd69461696cd8ba17fe3
+          ref: 5fca17cd8b762a03548014ca6975983b2e2d3211
           path: .integration-stream-reader
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
@@ -40,7 +40,7 @@ jobs:
           COMPOSER_ROOT_VERSION: '2.0.0'
         run: |
           set -euo pipefail
-          test "$(git -C .integration-stream-reader rev-parse HEAD)" = "de397fa656cdf99f0ee2cd69461696cd8ba17fe3"
+          test "$(git -C .integration-stream-reader rev-parse HEAD)" = "5fca17cd8b762a03548014ca6975983b2e2d3211"
           composer config --json repositories.verified-psr-reader '{"type":"path","url":".integration-stream-reader","options":{"symlink":false,"versions":{"componenta/stream-reader":"1.2.0"}}}'
           composer require --dev --no-update --no-interaction 'componenta/stream-reader:1.2.0' 'guzzlehttp/psr7:^2.7'
           composer update componenta/stream-reader guzzlehttp/psr7 --with-dependencies --no-interaction --prefer-dist --no-progress

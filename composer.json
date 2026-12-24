@@ -10,7 +10,7 @@
         "componenta/stream-reader": "<1.2"
     },
     "require-dev": {
-        "pestphp/pest": "^4.0",
+        "pestphp/pest": "^4.0 || ^5.5",
         "phpbench/phpbench": "^1.7",
         "phpstan/phpstan": "^2.1"
     },
@@ -36,7 +36,8 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-main": "2.0.x-dev"
+            "dev-main": "2.0.x-dev",
+            "dev-dev": "2.0.x-dev"
         }
     }
 }
