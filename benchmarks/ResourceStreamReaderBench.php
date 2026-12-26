@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use Componenta\Stdlib\ResourceStreamReader as Reader;
-use Componenta\Stdlib\StreamReadMode as Mode;
 use PhpBench\Attributes as Bench;
 
 #[Bench\Revs(100)]
@@ -17,8 +16,36 @@ final class ResourceStreamReaderBench
     public function setUp(): void
     {
         $this->stream = fopen('php://memory', 'w+b');
-        fwrite($this->stream, str_repeat(str_repeat('a', 1023) . "\n", 1024));
-        rewind($this->stream);
+        $line = str_repeat('a', 1023) . "\n";
+        $content = str_repeat($line, 1024);
+        try {
+            if (fwrite($this->stream, $content) !== strlen($content) || !rewind($this->stream)) {
+                throw new RuntimeException('Benchmark input could not be written.');
+            }
+            if (stream_get_contents($this->stream) !== $content || !rewind($this->stream)) {
+                throw new RuntimeException('Native benchmark read did not return the fixture.');
+            }
+
+            $this->verify('read', Reader::read($this->stream, 1048576), $content);
+            $this->verify('prefix', Reader::readPrefix($this->stream, 1024), $line);
+            $this->verify('range', Reader::readRange($this->stream, 500000, 8192), substr($content, 500000, 8192));
+            $this->verify('tail', Reader::readTail($this->stream, 8192), substr($content, -8192));
+            $this->verify('chunks', iterator_to_array(Reader::readChunks($this->stream), false), str_split($content, 65536));
+            $lines = array_fill(0, 1024, $line);
+            $this->verify('small chunks', iterator_to_array(Reader::readChunks($this->stream, 1024), false), $lines);
+            $this->verify('read ahead', iterator_to_array(Reader::readChunks($this->stream, 1024, readAhead: true), false), $lines);
+            $this->verify('lines', iterator_to_array(Reader::readLines($this->stream, maxLineBytes: 1024), false), $lines);
+        } catch (Throwable $failure) {
+            fclose($this->stream);
+            throw $failure;
+        }
+    }
+
+    private function verify(string $subject, string|array $actual, string|array $expected): void
+    {
+        if ($actual !== $expected || ftell($this->stream) !== 0) {
+            throw new RuntimeException("Unexpected bytes or cursor after $subject.");
+        }
     }
 
     public function tearDown(): void { fclose($this->stream); }
