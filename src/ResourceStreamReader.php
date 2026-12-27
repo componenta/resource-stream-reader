@@ -12,6 +12,8 @@ use Componenta\Stdlib\Exception\ResourceStreamSeekException;
 use Componenta\Stdlib\Exception\ResourceStreamPositionRestoreException;
 use Componenta\Stdlib\Internal\ResourceStreamReadExtent;
 
+use function in_array;
+
 /** Bounded binary reads from caller-owned native PHP streams. */
 final class ResourceStreamReader
 {

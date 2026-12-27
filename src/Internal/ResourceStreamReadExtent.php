@@ -9,6 +9,8 @@ use Componenta\Stdlib\ResourceStreamReader;
 use Componenta\Stdlib\StreamReadMode;
 use Componenta\Stdlib\StreamReadOperations;
 
+use function min;
+
 /** @internal Verify a narrow native end before using it as an absolute offset. */
 final class ResourceStreamReadExtent
 {

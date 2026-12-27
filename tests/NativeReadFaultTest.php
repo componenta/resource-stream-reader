@@ -23,6 +23,14 @@ it('handles short native reads, invalid progress and restoration failures withou
         ->toContain('Native faults and cleanup verified.');
 });
 
+it('preserves metadata and position diagnostics while leaving the borrowed cursor alone', function (): void {
+    if (!function_exists('proc_open')) {
+        $this->markTestSkipped('Subprocess support required.');
+    }
+    expect(runNativeReaderFixture([__DIR__ . '/fixtures/native-faults.php', 'diagnostics']))
+        ->toContain('Native metadata and position faults verified.');
+});
+
 it('classifies missing native functions and only requires positioning when used', function (string $function): void {
     if (!function_exists('proc_open')) {
         $this->markTestSkipped('Subprocess support required.');

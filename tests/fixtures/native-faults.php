@@ -24,10 +24,30 @@ namespace Componenta\Stdlib {
 
     function fseek($stream, int $offset, int $whence = SEEK_SET): int
     {
+        if ($GLOBALS['failSeek'] && $offset === 1 && $whence === SEEK_SET) {
+            throw new \ErrorException('native seek diagnostic');
+        }
         if ($GLOBALS['failRestore'] && $offset === 3 && $whence === SEEK_SET) {
             return -1;
         }
         return \fseek($stream, $offset, $whence);
+    }
+
+    function ftell($stream): int|false
+    {
+        return match ($GLOBALS['positionFault']) {
+            'false' => false,
+            'warning' => throw new \ErrorException('native position diagnostic'),
+            default => \ftell($stream),
+        };
+    }
+
+    function stream_get_meta_data($stream): array
+    {
+        if ($GLOBALS['failMetadata']) {
+            throw new \ErrorException('native metadata diagnostic');
+        }
+        return \stream_get_meta_data($stream);
     }
 
     function feof($stream): bool
@@ -58,9 +78,14 @@ namespace {
     $GLOBALS['readFault'] = null;
     $GLOBALS['readNested'] = null;
     $GLOBALS['failRestore'] = false;
+    $GLOBALS['failSeek'] = false;
+    $GLOBALS['positionFault'] = null;
+    $GLOBALS['failMetadata'] = false;
     $GLOBALS['failEof'] = false;
+    $scenario = $argv[1] ?? '';
+    $repetitions = $scenario === 'failures' ? 45 : 15000;
     $stream = fopen('php://memory', 'w+b');
-    $bytes = str_repeat("ab\0\xff\r\n", 15000) . 'end';
+    $bytes = str_repeat("ab\0\xff\r\n", $repetitions) . 'end';
     fwrite($stream, $bytes);
     fseek($stream, 3);
     $handled = [];
@@ -70,6 +95,30 @@ namespace {
     };
     set_error_handler($handler, E_WARNING | E_USER_NOTICE);
     try {
+        foreach ([
+            ['failMetadata', true, static fn () => Reader::readPrefix($stream, 1), ResourceStreamReadException::class, 'Unable to inspect stream metadata.', 'native metadata diagnostic'],
+            ['positionFault', 'false', static fn () => Reader::readPrefix($stream, 1), ResourceStreamSeekException::class, 'Unable to determine stream position.', null],
+            ['positionFault', 'warning', static fn () => Reader::readPrefix($stream, 1), ResourceStreamSeekException::class, 'Unable to determine stream position.', 'native position diagnostic'],
+            ['failSeek', true, static fn () => Reader::readRange($stream, 1, 1), ResourceStreamSeekException::class, 'Unable to seek stream.', 'native seek diagnostic'],
+        ] as [$fault, $value, $read, $expected, $message, $diagnostic]) {
+            $previous = $GLOBALS[$fault];
+            $GLOBALS[$fault] = $value;
+            try {
+                $read();
+                throw new LogicException("Expected a failure for $fault.");
+            } catch (ResourceStreamReadException|ResourceStreamSeekException $error) {
+                verify($error instanceof $expected && $error->getMessage() === $message, 'Wrong stream failure classification.');
+                verify($error->getPrevious()?->getMessage() === $diagnostic, 'Native stream diagnostic was lost.');
+            } finally {
+                $GLOBALS[$fault] = $previous;
+            }
+            verify(is_resource($stream) && ftell($stream) === 3, 'A metadata or position failure changed caller state.');
+        }
+        if ($scenario === 'diagnostics') {
+            echo "Native metadata and position faults verified.\n";
+            return;
+        }
+
         foreach ([1, 7, 8, 8191, 8192, 8193, 65536] as $size) {
             foreach ([false, true] as $ahead) {
                 verify(iterator_to_array(Reader::readChunks($stream, $size, strlen($bytes), readAhead: $ahead)) === str_split($bytes, $size), 'Short-read chunks changed.');
@@ -79,7 +128,7 @@ namespace {
         verify(Reader::read($stream) === $bytes, 'Short-read full content changed.');
         verify(Reader::readRange($stream, 13, 19) === substr($bytes, 13, 19), 'Short-read range changed.');
         verify(Reader::readTail($stream, 13) === substr($bytes, -13), 'Short-read tail changed.');
-        verify(iterator_to_array(Reader::readLines($stream)) === [...array_fill(0, 15000, "ab\0\xff\r\n"), 'end'], 'Short-read lines changed.');
+        verify(iterator_to_array(Reader::readLines($stream)) === [...array_fill(0, $repetitions, "ab\0\xff\r\n"), 'end'], 'Short-read lines changed.');
 
         $nested = fopen('php://memory', 'w+b');
         try {

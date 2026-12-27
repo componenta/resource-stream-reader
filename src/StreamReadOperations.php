@@ -9,6 +9,10 @@ use Generator;
 use InvalidArgumentException;
 use Throwable;
 
+use function max;
+use function strpos;
+use function substr;
+
 /**
  * Shared transport-independent bounded byte and line processing.
  *

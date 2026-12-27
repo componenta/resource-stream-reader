@@ -7,6 +7,10 @@ namespace Componenta\Stdlib;
 use Generator;
 use Throwable;
 
+use function max;
+use function min;
+use function substr;
+
 /**
  * Shared bounded block iterator, composed into transport adapters.
  *
